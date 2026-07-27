@@ -103,6 +103,8 @@ pub const Obfuscator = struct {
 
 - `error.InvalidObfuscatedString` — malformed or tampered input
 - `error.UnsupportedVersion` — unknown format version
+- `error.InvalidSeparator` — separator is empty or collides with base64 alphabet
+- `error.EntropyUnavailable` — system random number generator unavailable
 
 ## License
 

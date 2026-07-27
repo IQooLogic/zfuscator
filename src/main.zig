@@ -5,7 +5,9 @@ pub fn main() !void {
     const allocator = std.heap.smp_allocator;
 
     const original = "simple text or password";
-    const obf = zfuscator.Obfuscator.init("randompassphrase").withSaltLength(6);
+    const obf = zfuscator.Obfuscator.init("randompassphrase")
+        .withSaltLength(6)
+        .withSeparator(zfuscator.DEFAULT_SEPARATOR);
 
     const obfuscated = try obf.obfuscate(allocator, original);
     defer allocator.free(obfuscated);
