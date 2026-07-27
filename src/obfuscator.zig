@@ -25,8 +25,7 @@ pub const Obfuscator = struct {
         return .{ .passphrase = passphrase };
     }
 
-    pub fn withSaltLength(self: Self, length: u8) !Self {
-        if (length == 0) return error.InvalidSaltLength;
+    pub fn withSaltLength(self: Self, length: u8) Self {
         return .{
             .passphrase = self.passphrase,
             .salt_length = length,
@@ -248,7 +247,7 @@ test "randomization" {
 }
 
 test "custom salt length" {
-    const obf = try Obfuscator.init("testPassphrase123").withSaltLength(16);
+    const obf = Obfuscator.init("testPassphrase123").withSaltLength(16);
 
     const obfuscated = try obf.obfuscate(std.testing.allocator, "Test text");
     defer std.testing.allocator.free(obfuscated);
@@ -336,13 +335,17 @@ test "unsupported version" {
     try std.testing.expectError(error.UnsupportedVersion, result);
 }
 
-test "zero salt length" {
-    const result = Obfuscator.init("test").withSaltLength(0);
-    try std.testing.expectError(error.InvalidSaltLength, result);
+test "zero salt length obfuscates fine" {
+    const obf = Obfuscator.init("test").withSaltLength(0);
+    const obfuscated = try obf.obfuscate(std.testing.allocator, "test");
+    defer std.testing.allocator.free(obfuscated);
+    const result = try obf.unobfuscate(std.testing.allocator, obfuscated);
+    defer std.testing.allocator.free(result);
+    try std.testing.expectEqualStrings("test", result);
 }
 
 test "multiple options" {
-    const obf = try Obfuscator.init("testPassphrase123").withSaltLength(16);
+    const obf = Obfuscator.init("testPassphrase123").withSaltLength(16);
     const obf2 = obf.withSeparator("#");
     const input = "Test with multiple options";
 
