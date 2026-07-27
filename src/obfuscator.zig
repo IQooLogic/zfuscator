@@ -22,12 +22,11 @@ pub const Obfuscator = struct {
     const Self = @This();
 
     pub fn init(passphrase: []const u8) Self {
-        if (passphrase.len == 0) @panic("passphrase must not be empty");
         return .{ .passphrase = passphrase };
     }
 
-    pub fn withSaltLength(self: Self, length: u8) Self {
-        if (length == 0) @panic("salt length must not be 0");
+    pub fn withSaltLength(self: Self, length: u8) !Self {
+        if (length == 0) return error.InvalidSaltLength;
         return .{
             .passphrase = self.passphrase,
             .salt_length = length,
@@ -46,13 +45,13 @@ pub const Obfuscator = struct {
     pub fn obfuscate(self: Self, allocator: std.mem.Allocator, text: []const u8) ![]u8 {
         const salt = try allocator.alloc(u8, self.salt_length);
         defer allocator.free(salt);
-        randomBytes(salt);
+        try randomBytes(salt);
 
         var key: [Aes256Gcm.key_length]u8 = undefined;
         try pbkdf2(&key, self.passphrase, salt, 1000, HmacSha256);
 
         var nonce: [Aes256Gcm.nonce_length]u8 = undefined;
-        randomBytes(&nonce);
+        try randomBytes(&nonce);
 
         const ct_buf = try allocator.alloc(u8, text.len);
         defer allocator.free(ct_buf);
@@ -71,51 +70,19 @@ pub const Obfuscator = struct {
         const b64_ct = try encodeBase64(allocator, ct_with_tag);
         defer allocator.free(b64_ct);
 
-        return std.fmt.allocPrint(allocator, "{s}{s}{s}{s}{s}{s}{s}{s}", .{
-            self.separator, VERSION,
-            self.separator, b64_salt,
-            self.separator, b64_nonce,
-            self.separator, b64_ct,
-        });
+        return formatObfuscated(allocator, self.separator, b64_salt, b64_nonce, b64_ct);
     }
 
     pub fn unobfuscate(self: Self, allocator: std.mem.Allocator, obfuscated_text: []const u8) ![]u8 {
         if (obfuscated_text.len == 0) return InvalidObfuscatedString;
-        const sep = self.separator;
 
-        var parts = std.mem.splitSequence(u8, obfuscated_text, sep);
-        var n_parts: usize = 0;
-        while (parts.next()) |_| {
-            n_parts += 1;
-        }
-        if (n_parts != 5) return InvalidObfuscatedString;
+        const parsed = try parseObfuscated(obfuscated_text, self.separator);
 
-        const rest = if (std.mem.startsWith(u8, obfuscated_text, sep))
-            obfuscated_text[sep.len..]
-        else if (std.mem.indexOf(u8, obfuscated_text, sep)) |idx|
-            obfuscated_text[idx + sep.len ..]
-        else
-            return InvalidObfuscatedString;
-
-        const version_end = std.mem.indexOf(u8, rest, sep) orelse return InvalidObfuscatedString;
-        const version = rest[0..version_end];
-        if (!std.mem.eql(u8, version, "o1")) return UnsupportedVersion;
-
-        var pos: usize = version_end + sep.len;
-        const salt_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
-        const salt_b64 = rest[pos..salt_end];
-
-        pos = salt_end + sep.len;
-        const nonce_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
-        const nonce_b64 = rest[pos..nonce_end];
-
-        const ct_b64 = rest[nonce_end + sep.len ..];
-
-        const salt = try decodeBase64(allocator, salt_b64);
+        const salt = try decodeBase64(allocator, parsed.salt_b64);
         defer allocator.free(salt);
-        const nonce_arr = try decodeBase64(allocator, nonce_b64);
+        const nonce_arr = try decodeBase64(allocator, parsed.nonce_b64);
         defer allocator.free(nonce_arr);
-        const ct_with_tag = try decodeBase64(allocator, ct_b64);
+        const ct_with_tag = try decodeBase64(allocator, parsed.ct_b64);
         defer allocator.free(ct_with_tag);
 
         if (nonce_arr.len != Aes256Gcm.nonce_length) return InvalidObfuscatedString;
@@ -131,25 +98,81 @@ pub const Obfuscator = struct {
         const ct = ct_with_tag[0..ct_len];
         const tag_slice = ct_with_tag[ct_len..];
 
-        var tag_buf: [Aes256Gcm.tag_length]u8 = undefined;
-        @memcpy(&tag_buf, tag_slice);
+        var tag: [Aes256Gcm.tag_length]u8 = undefined;
+        @memcpy(&tag, tag_slice);
 
         const pt = try allocator.alloc(u8, ct_len);
         errdefer allocator.free(pt);
 
-        Aes256Gcm.decrypt(pt, ct, tag_buf, "", nonce, key) catch |e| switch (e) {
-            error.AuthenticationFailed => return InvalidObfuscatedString,
+        Aes256Gcm.decrypt(pt, ct, tag, "", nonce, key) catch {
+            allocator.free(pt);
+            return InvalidObfuscatedString;
         };
 
         return pt;
     }
 };
 
-fn randomBytes(buf: []u8) void {
+fn formatObfuscated(allocator: std.mem.Allocator, sep: []const u8, salt_b64: []const u8, nonce_b64: []const u8, ct_b64: []const u8) ![]u8 {
+    return std.fmt.allocPrint(allocator, "{s}{s}{s}{s}{s}{s}{s}{s}", .{
+        sep, VERSION,
+        sep, salt_b64,
+        sep, nonce_b64,
+        sep, ct_b64,
+    });
+}
+
+const ParsedObfuscation = struct {
+    version: []const u8,
+    salt_b64: []const u8,
+    nonce_b64: []const u8,
+    ct_b64: []const u8,
+};
+
+fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
+    var parts = std.mem.splitSequence(u8, input, sep);
+    var n_parts: usize = 0;
+    while (parts.next()) |_| {
+        n_parts += 1;
+    }
+    if (n_parts != 5) return InvalidObfuscatedString;
+
+    const rest = if (std.mem.startsWith(u8, input, sep))
+        input[sep.len..]
+    else if (std.mem.indexOf(u8, input, sep)) |idx|
+        input[idx + sep.len ..]
+    else
+        return InvalidObfuscatedString;
+
+    const version_end = std.mem.indexOf(u8, rest, sep) orelse return InvalidObfuscatedString;
+    const version = rest[0..version_end];
+    if (!std.mem.eql(u8, version, "o1")) return UnsupportedVersion;
+
+    var pos: usize = version_end + sep.len;
+    const salt_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
+    const salt_b64 = rest[pos..salt_end];
+
+    pos = salt_end + sep.len;
+    const nonce_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
+    const nonce_b64 = rest[pos..nonce_end];
+
+    const ct_b64 = rest[nonce_end + sep.len ..];
+
+    return .{
+        .version = version,
+        .salt_b64 = salt_b64,
+        .nonce_b64 = nonce_b64,
+        .ct_b64 = ct_b64,
+    };
+}
+
+fn randomBytes(buf: []u8) !void {
     switch (builtin.os.tag) {
         .linux => {
             const n = std.os.linux.getrandom(buf.ptr, buf.len, 0);
-            if (n != buf.len) @panic("getrandom: short read");
+            if (std.posix.errno(n) != .SUCCESS or n != buf.len) {
+                return error.EntropyUnavailable;
+            }
         },
         else => @compileError("unsupported OS: " ++ @tagName(builtin.os.tag)),
     }
@@ -167,9 +190,9 @@ fn decodeBase64(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
     const dest = try allocator.alloc(u8, size);
     base64_decoder.decode(dest, data) catch |e| {
         allocator.free(dest);
-        switch (e) {
-            error.InvalidCharacter, error.InvalidPadding, error.NoSpaceLeft => return InvalidObfuscatedString,
-        }
+        return switch (e) {
+            error.InvalidCharacter, error.InvalidPadding, error.NoSpaceLeft => InvalidObfuscatedString,
+        };
     };
     return dest;
 }
@@ -225,25 +248,13 @@ test "randomization" {
 }
 
 test "custom salt length" {
-    const obf = Obfuscator.init("testPassphrase123").withSaltLength(16);
+    const obf = try Obfuscator.init("testPassphrase123").withSaltLength(16);
 
     const obfuscated = try obf.obfuscate(std.testing.allocator, "Test text");
     defer std.testing.allocator.free(obfuscated);
 
-    const sep = DEFAULT_SEPARATOR;
-
-    const rest = obfuscated[sep.len..];
-    var pos: usize = 0;
-
-    const ver_end = std.mem.indexOfPos(u8, rest, pos, sep).?;
-    const version = rest[pos..ver_end];
-    try std.testing.expectEqualStrings(VERSION, version);
-
-    pos = ver_end + sep.len;
-    const salt_end = std.mem.indexOfPos(u8, rest, pos, sep).?;
-    const salt_b64 = rest[pos..salt_end];
-
-    const salt = try decodeBase64(std.testing.allocator, salt_b64);
+    const parsed = try parseObfuscated(obfuscated, DEFAULT_SEPARATOR);
+    const salt = try decodeBase64(std.testing.allocator, parsed.salt_b64);
     defer std.testing.allocator.free(salt);
     try std.testing.expectEqual(@as(usize, 16), salt.len);
 
@@ -282,6 +293,8 @@ test "wrong passphrase" {
 
 test "invalid obfuscated text" {
     const obf = Obfuscator.init("testPassphrase123");
+    const salt = try encodeBase64(std.testing.allocator, "validsalt");
+    defer std.testing.allocator.free(salt);
 
     const invalidInputs = [_][]const u8{
         "invalid$format$string",
@@ -289,6 +302,7 @@ test "invalid obfuscated text" {
         "$o1$not$enough$parts",
         "",
         "$o1$not-valid-base64$validiv$validcipher",
+        "invalid base64 iv" ++ DEFAULT_SEPARATOR ++ VERSION ++ DEFAULT_SEPARATOR ++ salt ++ DEFAULT_SEPARATOR ++ "not-valid-base64" ++ DEFAULT_SEPARATOR ++ salt,
     };
 
     for (invalidInputs) |input| {
@@ -297,22 +311,61 @@ test "invalid obfuscated text" {
     }
 }
 
+test "corrupted ciphertext" {
+    const obf = Obfuscator.init("testPassphrase123");
+
+    const obfuscated = try obf.obfuscate(std.testing.allocator, "test");
+    defer std.testing.allocator.free(obfuscated);
+
+    const parsed = try parseObfuscated(obfuscated, DEFAULT_SEPARATOR);
+    const corrupt = try std.fmt.allocPrint(std.testing.allocator, "{s}{s}{s}{s}{s}{s}{s}{s}", .{
+        DEFAULT_SEPARATOR, parsed.version,
+        DEFAULT_SEPARATOR, parsed.salt_b64,
+        DEFAULT_SEPARATOR, parsed.nonce_b64,
+        DEFAULT_SEPARATOR, "corrupted-not-real-ciphertext==",
+    });
+    defer std.testing.allocator.free(corrupt);
+
+    const result = obf.unobfuscate(std.testing.allocator, corrupt);
+    try std.testing.expectError(error.InvalidObfuscatedString, result);
+}
+
 test "unsupported version" {
     const obf = Obfuscator.init("testPassphrase123");
     const result = obf.unobfuscate(std.testing.allocator, "$o2$salt$iv$ciphertext");
     try std.testing.expectError(error.UnsupportedVersion, result);
 }
 
+test "zero salt length" {
+    const result = Obfuscator.init("test").withSaltLength(0);
+    try std.testing.expectError(error.InvalidSaltLength, result);
+}
+
 test "multiple options" {
-    const obf = Obfuscator.init("testPassphrase123").withSaltLength(16).withSeparator("#");
+    const obf = try Obfuscator.init("testPassphrase123").withSaltLength(16);
+    const obf2 = obf.withSeparator("#");
     const input = "Test with multiple options";
 
-    const obfuscated = try obf.obfuscate(std.testing.allocator, input);
+    const obfuscated = try obf2.obfuscate(std.testing.allocator, input);
     defer std.testing.allocator.free(obfuscated);
 
     try std.testing.expect(std.mem.indexOf(u8, obfuscated, "#") != null);
 
-    const unobfuscated = try obf.unobfuscate(std.testing.allocator, obfuscated);
+    const parsed = try parseObfuscated(obfuscated, "#");
+    const salt = try decodeBase64(std.testing.allocator, parsed.salt_b64);
+    defer std.testing.allocator.free(salt);
+    try std.testing.expectEqual(@as(usize, 16), salt.len);
+
+    const unobfuscated = try obf2.unobfuscate(std.testing.allocator, obfuscated);
     defer std.testing.allocator.free(unobfuscated);
     try std.testing.expectEqualStrings(input, unobfuscated);
+}
+
+test "empty passphrase allowed" {
+    const obf = Obfuscator.init("");
+    const obfuscated = try obf.obfuscate(std.testing.allocator, "test");
+    defer std.testing.allocator.free(obfuscated);
+    const result = try obf.unobfuscate(std.testing.allocator, obfuscated);
+    defer std.testing.allocator.free(result);
+    try std.testing.expectEqualStrings("test", result);
 }
