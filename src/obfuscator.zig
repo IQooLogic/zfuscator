@@ -15,6 +15,7 @@ const PBKDF2_ITERATIONS: u32 = 1000;
 pub const InvalidObfuscatedString = error.InvalidObfuscatedString;
 pub const UnsupportedVersion = error.UnsupportedVersion;
 pub const InvalidSeparator = error.InvalidSeparator;
+pub const InvalidSaltLength = error.InvalidSaltLength;
 
 pub const Obfuscator = struct {
     passphrase: []const u8,
@@ -44,6 +45,7 @@ pub const Obfuscator = struct {
     }
 
     pub fn obfuscate(self: Self, allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+        if (self.salt_length == 0) return error.InvalidSaltLength;
         if (!isValidSeparator(self.separator)) return error.InvalidSeparator;
 
         const salt = try allocator.alloc(u8, self.salt_length);
@@ -128,9 +130,11 @@ const ParsedObfuscation = struct {
 };
 
 fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
-    if (!std.mem.startsWith(u8, input, sep)) return InvalidObfuscatedString;
+    const rest = if (std.mem.indexOf(u8, input, sep)) |idx|
+        input[idx + sep.len ..]
+    else
+        return InvalidObfuscatedString;
 
-    const rest = input[sep.len..];
     if (std.mem.count(u8, rest, sep) < 3) return InvalidObfuscatedString;
 
     const version_end = std.mem.indexOf(u8, rest, sep) orelse return InvalidObfuscatedString;
@@ -341,13 +345,9 @@ test "unsupported version" {
     try std.testing.expectError(error.UnsupportedVersion, result);
 }
 
-test "zero salt length obfuscates fine" {
+test "zero salt length rejected" {
     const obf = Obfuscator.init("test").withSaltLength(0);
-    const obfuscated = try obf.obfuscate(std.testing.allocator, "test");
-    defer std.testing.allocator.free(obfuscated);
-    const result = try obf.unobfuscate(std.testing.allocator, obfuscated);
-    defer std.testing.allocator.free(result);
-    try std.testing.expectEqualStrings("test", result);
+    try std.testing.expectError(error.InvalidSaltLength, obf.obfuscate(std.testing.allocator, "test"));
 }
 
 test "multiple options" {
@@ -388,4 +388,18 @@ test "invalid separator" {
 test "separator collides with base64" {
     const obf = Obfuscator.init("test").withSeparator("+");
     try std.testing.expectError(error.InvalidSeparator, obf.obfuscate(std.testing.allocator, "test"));
+}
+
+test "unobfuscate strips leading garbage (Go compat)" {
+    const obf = Obfuscator.init("testPassphrase123");
+    const obfuscated = try obf.obfuscate(std.testing.allocator, "test");
+    defer std.testing.allocator.free(obfuscated);
+
+    const with_garbage = try std.fmt.allocPrint(std.testing.allocator, "garbage_prefiX{s}", .{obfuscated});
+    defer std.testing.allocator.free(with_garbage);
+
+    const result = try obf.unobfuscate(std.testing.allocator, with_garbage);
+    defer std.testing.allocator.free(result);
+    try std.testing.expectEqualStrings("test", result);
+    try std.testing.expectError(error.InvalidObfuscatedString, obf.unobfuscate(std.testing.allocator, "no_separator_here"));
 }
