@@ -10,6 +10,7 @@ const base64_decoder = std.base64.standard.Decoder;
 pub const DEFAULT_SALT_LENGTH: u8 = 8;
 pub const DEFAULT_SEPARATOR: []const u8 = "$";
 pub const VERSION: []const u8 = "o1";
+const PBKDF2_ITERATIONS: u32 = 1000;
 
 pub const InvalidObfuscatedString = error.InvalidObfuscatedString;
 pub const UnsupportedVersion = error.UnsupportedVersion;
@@ -50,19 +51,15 @@ pub const Obfuscator = struct {
         try randomBytes(salt);
 
         var key: [Aes256Gcm.key_length]u8 = undefined;
-        try pbkdf2(&key, self.passphrase, salt, 1000, HmacSha256);
+        try pbkdf2(&key, self.passphrase, salt, PBKDF2_ITERATIONS, HmacSha256);
 
         var nonce: [Aes256Gcm.nonce_length]u8 = undefined;
         try randomBytes(&nonce);
 
-        const ct_buf = try allocator.alloc(u8, text.len);
-        defer allocator.free(ct_buf);
         var tag: [Aes256Gcm.tag_length]u8 = undefined;
-        Aes256Gcm.encrypt(ct_buf, &tag, text, "", nonce, key);
-
         const ct_with_tag = try allocator.alloc(u8, text.len + Aes256Gcm.tag_length);
         defer allocator.free(ct_with_tag);
-        @memcpy(ct_with_tag[0..text.len], ct_buf);
+        Aes256Gcm.encrypt(ct_with_tag[0..text.len], &tag, text, "", nonce, key);
         @memcpy(ct_with_tag[text.len..], &tag);
 
         const b64_salt = try encodeBase64(allocator, salt);
@@ -95,7 +92,7 @@ pub const Obfuscator = struct {
         @memcpy(&nonce, nonce_arr);
 
         var key: [Aes256Gcm.key_length]u8 = undefined;
-        try pbkdf2(&key, self.passphrase, salt, 1000, HmacSha256);
+        try pbkdf2(&key, self.passphrase, salt, PBKDF2_ITERATIONS, HmacSha256);
 
         const ct_len = ct_with_tag.len - Aes256Gcm.tag_length;
         const ct = ct_with_tag[0..ct_len];
@@ -125,7 +122,6 @@ fn formatObfuscated(allocator: std.mem.Allocator, sep: []const u8, salt_b64: []c
 }
 
 const ParsedObfuscation = struct {
-    version: []const u8,
     salt_b64: []const u8,
     nonce_b64: []const u8,
     ct_b64: []const u8,
@@ -138,8 +134,7 @@ fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
     if (std.mem.count(u8, rest, sep) < 3) return InvalidObfuscatedString;
 
     const version_end = std.mem.indexOf(u8, rest, sep) orelse return InvalidObfuscatedString;
-    const version = rest[0..version_end];
-    if (!std.mem.eql(u8, version, VERSION)) return UnsupportedVersion;
+    if (!std.mem.eql(u8, rest[0..version_end], VERSION)) return UnsupportedVersion;
 
     var pos: usize = version_end + sep.len;
     const salt_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
@@ -156,7 +151,6 @@ fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
     const ct_b64 = rest[pos..];
 
     return .{
-        .version = version,
         .salt_b64 = salt_b64,
         .nonce_b64 = nonce_b64,
         .ct_b64 = ct_b64,
@@ -330,7 +324,7 @@ test "corrupted ciphertext" {
 
     const parsed = try parseObfuscated(obfuscated, DEFAULT_SEPARATOR);
     const corrupt = try std.fmt.allocPrint(std.testing.allocator, "{s}{s}{s}{s}{s}{s}{s}{s}", .{
-        DEFAULT_SEPARATOR, parsed.version,
+        DEFAULT_SEPARATOR, VERSION,
         DEFAULT_SEPARATOR, parsed.salt_b64,
         DEFAULT_SEPARATOR, parsed.nonce_b64,
         DEFAULT_SEPARATOR, "corrupted-not-real-ciphertext==",
