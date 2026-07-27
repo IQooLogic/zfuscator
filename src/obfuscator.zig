@@ -166,15 +166,13 @@ fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
 }
 
 fn randomBytes(buf: []u8) !void {
-    switch (builtin.os.tag) {
-        .linux => {
-            const n = std.os.linux.getrandom(buf.ptr, buf.len, 0);
-            if (std.posix.errno(n) != .SUCCESS or n != buf.len) {
-                return error.EntropyUnavailable;
-            }
-        },
-        else => @compileError("unsupported OS: " ++ @tagName(builtin.os.tag)),
+    if (builtin.os.tag == .windows) {
+        @compileError("zfuscator does not support Windows");
     }
+    const fd = std.posix.openat(std.posix.AT.FDCWD, "/dev/urandom", .{ .ACCMODE = .RDONLY }, 0) catch return error.EntropyUnavailable;
+    defer _ = std.posix.system.close(fd);
+    const n = std.posix.read(fd, buf) catch return error.EntropyUnavailable;
+    if (n != buf.len) return error.EntropyUnavailable;
 }
 
 fn encodeBase64(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
