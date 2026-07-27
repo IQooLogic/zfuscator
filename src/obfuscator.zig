@@ -13,6 +13,7 @@ pub const VERSION: []const u8 = "o1";
 
 pub const InvalidObfuscatedString = error.InvalidObfuscatedString;
 pub const UnsupportedVersion = error.UnsupportedVersion;
+pub const InvalidSeparator = error.InvalidSeparator;
 
 pub const Obfuscator = struct {
     passphrase: []const u8,
@@ -42,6 +43,8 @@ pub const Obfuscator = struct {
     }
 
     pub fn obfuscate(self: Self, allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+        if (!isValidSeparator(self.separator)) return error.InvalidSeparator;
+
         const salt = try allocator.alloc(u8, self.salt_length);
         defer allocator.free(salt);
         try randomBytes(salt);
@@ -73,6 +76,7 @@ pub const Obfuscator = struct {
     }
 
     pub fn unobfuscate(self: Self, allocator: std.mem.Allocator, obfuscated_text: []const u8) ![]u8 {
+        if (!isValidSeparator(self.separator)) return error.InvalidSeparator;
         if (obfuscated_text.len == 0) return InvalidObfuscatedString;
 
         const parsed = try parseObfuscated(obfuscated_text, self.separator);
@@ -104,7 +108,6 @@ pub const Obfuscator = struct {
         errdefer allocator.free(pt);
 
         Aes256Gcm.decrypt(pt, ct, tag, "", nonce, key) catch {
-            allocator.free(pt);
             return InvalidObfuscatedString;
         };
 
@@ -129,23 +132,14 @@ const ParsedObfuscation = struct {
 };
 
 fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
-    var parts = std.mem.splitSequence(u8, input, sep);
-    var n_parts: usize = 0;
-    while (parts.next()) |_| {
-        n_parts += 1;
-    }
-    if (n_parts != 5) return InvalidObfuscatedString;
+    if (!std.mem.startsWith(u8, input, sep)) return InvalidObfuscatedString;
 
-    const rest = if (std.mem.startsWith(u8, input, sep))
-        input[sep.len..]
-    else if (std.mem.indexOf(u8, input, sep)) |idx|
-        input[idx + sep.len ..]
-    else
-        return InvalidObfuscatedString;
+    const rest = input[sep.len..];
+    if (std.mem.count(u8, rest, sep) < 3) return InvalidObfuscatedString;
 
     const version_end = std.mem.indexOf(u8, rest, sep) orelse return InvalidObfuscatedString;
     const version = rest[0..version_end];
-    if (!std.mem.eql(u8, version, "o1")) return UnsupportedVersion;
+    if (!std.mem.eql(u8, version, VERSION)) return UnsupportedVersion;
 
     var pos: usize = version_end + sep.len;
     const salt_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
@@ -155,7 +149,11 @@ fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
     const nonce_end = std.mem.indexOfPos(u8, rest, pos, sep) orelse return InvalidObfuscatedString;
     const nonce_b64 = rest[pos..nonce_end];
 
-    const ct_b64 = rest[nonce_end + sep.len ..];
+    pos = nonce_end + sep.len;
+    if (pos >= rest.len) return InvalidObfuscatedString;
+    if (std.mem.indexOfPos(u8, rest, pos, sep) != null) return InvalidObfuscatedString;
+
+    const ct_b64 = rest[pos..];
 
     return .{
         .version = version,
@@ -163,6 +161,17 @@ fn parseObfuscated(input: []const u8, sep: []const u8) !ParsedObfuscation {
         .nonce_b64 = nonce_b64,
         .ct_b64 = ct_b64,
     };
+}
+
+fn isValidSeparator(sep: []const u8) bool {
+    if (sep.len == 0) return false;
+    for (sep) |c| {
+        switch (c) {
+            'A'...'Z', 'a'...'z', '0'...'9', '+', '/', '=' => return false,
+            else => {},
+        }
+    }
+    return true;
 }
 
 fn randomBytes(buf: []u8) !void {
@@ -293,13 +302,18 @@ test "invalid obfuscated text" {
     const salt = try encodeBase64(std.testing.allocator, "validsalt");
     defer std.testing.allocator.free(salt);
 
+    const garbage_input = try std.fmt.allocPrint(std.testing.allocator, "invalid base64 iv{s}{s}{s}{s}not-valid-base64{s}{s}", .{
+        DEFAULT_SEPARATOR, VERSION, DEFAULT_SEPARATOR, salt, DEFAULT_SEPARATOR, salt,
+    });
+    defer std.testing.allocator.free(garbage_input);
+
     const invalidInputs = [_][]const u8{
         "invalid$format$string",
         "$invalid$format",
         "$o1$not$enough$parts",
         "",
         "$o1$not-valid-base64$validiv$validcipher",
-        "invalid base64 iv" ++ DEFAULT_SEPARATOR ++ VERSION ++ DEFAULT_SEPARATOR ++ salt ++ DEFAULT_SEPARATOR ++ "not-valid-base64" ++ DEFAULT_SEPARATOR ++ salt,
+        garbage_input,
     };
 
     for (invalidInputs) |input| {
@@ -369,4 +383,15 @@ test "empty passphrase allowed" {
     const result = try obf.unobfuscate(std.testing.allocator, obfuscated);
     defer std.testing.allocator.free(result);
     try std.testing.expectEqualStrings("test", result);
+}
+
+test "invalid separator" {
+    const obf = Obfuscator.init("test").withSeparator("");
+    try std.testing.expectError(error.InvalidSeparator, obf.obfuscate(std.testing.allocator, "test"));
+    try std.testing.expectError(error.InvalidSeparator, obf.unobfuscate(std.testing.allocator, "$o1$salt$nonce$ct"));
+}
+
+test "separator collides with base64" {
+    const obf = Obfuscator.init("test").withSeparator("+");
+    try std.testing.expectError(error.InvalidSeparator, obf.obfuscate(std.testing.allocator, "test"));
 }
