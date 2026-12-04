@@ -1,0 +1,305 @@
+{
+  "format_spec": "docs/specs/20261204_obfuscated-string-format.md",
+  "invalid": [
+    {
+      "name": "empty string",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "",
+      "error": "invalid_string"
+    },
+    {
+      "name": "no leading separator",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "x$o1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "unsupported version",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o9$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "unsupported_version"
+    },
+    {
+      "name": "o1 wrong field count",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o1 empty salt",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o1$$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o1 nonce not 12 bytes",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o1$AAAAAAAAAAAAAAAAAAAAAA==$aXY=$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 wrong field count",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 salt not base64",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$not-base64!$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 salt below 16 bytes",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$AAAAAAAAAAA=$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 nonce not 12 bytes",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 ciphertext shorter than tag",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAA",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 unknown kdf",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$scrypt,n=32768$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "unsupported_kdf"
+    },
+    {
+      "name": "o2 kdf id wrong case",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$Argon2id,m=19456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "unsupported_kdf"
+    },
+    {
+      "name": "o2 kdf params out of order",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,t=1,m=19456,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 kdf param leading zero",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=019456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "invalid_string"
+    },
+    {
+      "name": "o2 argon2id memory above bound",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=4194304,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "kdf_params_out_of_range"
+    },
+    {
+      "name": "o2 argon2id memory below bound",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19455,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "kdf_params_out_of_range"
+    },
+    {
+      "name": "o2 pbkdf2 iterations below bound",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$pbkdf2-sha256,i=1000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "kdf_params_out_of_range"
+    },
+    {
+      "name": "o2 hkdf string read with passphrase",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$hkdf-sha256$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "secret_mismatch"
+    },
+    {
+      "name": "o2 argon2id string read with key",
+      "secret_kind": "key",
+      "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA==",
+      "error": "secret_mismatch"
+    },
+    {
+      "name": "o1 string read with key",
+      "secret_kind": "key",
+      "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "separator": "$",
+      "input": "$o1$QM7BwygmeJE=$2C79+MF2XygMnYVY$Qb4OSdAa/Sur43/roabSECWD4fPaMD+96E5e5O8f8p17+7M=",
+      "error": "secret_mismatch"
+    },
+    {
+      "name": "o2 ciphertext bit flipped",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=65536,t=3,p=4$AAECAwQFBgcICQoLDA0ODw==$oKGio6Slpqeoqaqr$Cv3UWPg1XLzAW36tGrAv4vDYtGKTwVUtQYtMZQ==",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "o2 kdf cost changed in header",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=65536,t=4,p=4$AAECAwQFBgcICQoLDA0ODw==$oKGio6Slpqeoqaqr$Cv3UWPg1XLzAW36tGrAv4vDYtGKTwVUtQYtMZA==",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "o2 ciphertext not bound to header",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "input": "$o2$argon2id,m=19456,t=1,p=1$UFFSU1RVVldYWVpbXF1eXw==$cHFyc3R1dnd4eXp7$D+RBmhH3GWj4ryMAzAP5/rlEkVJs",
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "o2 wrong passphrase",
+      "secret_kind": "passphrase",
+      "passphrase": "wrong passphrase",
+      "separator": "$",
+      "input": "$o2$argon2id,m=65536,t=3,p=4$AAECAwQFBgcICQoLDA0ODw==$oKGio6Slpqeoqaqr$Cv3UWPg1XLzAW36tGrAv4vDYtGKTwVUtQYtMZA==",
+      "error": "decrypt_failed"
+    }
+  ],
+  "valid": [
+    {
+      "name": "o2 argon2id default cost",
+      "version": "o2",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "kdf": "argon2id,m=65536,t=3,p=4",
+      "salt_hex": "000102030405060708090a0b0c0d0e0f",
+      "nonce_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "plaintext": "hello, world",
+      "obfuscated": "$o2$argon2id,m=65536,t=3,p=4$AAECAwQFBgcICQoLDA0ODw==$oKGio6Slpqeoqaqr$Cv3UWPg1XLzAW36tGrAv4vDYtGKTwVUtQYtMZA==",
+      "decrypt_only": false
+    },
+    {
+      "name": "o2 argon2id minimum cost, UTF-8 passphrase and plaintext",
+      "version": "o2",
+      "secret_kind": "passphrase",
+      "passphrase": "pässwörd-ключ-密码",
+      "separator": "$",
+      "kdf": "argon2id,m=19456,t=1,p=1",
+      "salt_hex": "101112131415161718191a1b1c1d1e1f",
+      "nonce_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+      "plaintext": "Unicode: 你好，世界！ ✓",
+      "obfuscated": "$o2$argon2id,m=19456,t=1,p=1$EBESExQVFhcYGRobHB0eHw==$sLGys7S1tre4ubq7$0lhZJ16A/UF0b+35In55s4+390NqazAyZn7+pGTFbFstvI7Gg//I6TfEvE0pA8s=",
+      "decrypt_only": false
+    },
+    {
+      "name": "o2 argon2id two lanes",
+      "version": "o2",
+      "secret_kind": "passphrase",
+      "passphrase": "correct horse battery staple",
+      "separator": "$",
+      "kdf": "argon2id,m=32768,t=2,p=2",
+      "salt_hex": "606162636465666768696a6b6c6d6e6f",
+      "nonce_hex": "f0f1f2f3f4f5f6f7f8f9fafb",
+      "plaintext": "plaintext with separator $ inside",
+      "obfuscated": "$o2$argon2id,m=32768,t=2,p=2$YGFiY2RlZmdoaWprbG1ubw==$8PHy8/T19vf4+fr7$N3Bey7y5lnTcA/xjIKgR2IUd+H13DwKMsG5/lTyLdcOBVGoh41rq0hmkzITDq5E4GA==",
+      "decrypt_only": false
+    },
+    {
+      "name": "o2 pbkdf2-sha256",
+      "version": "o2",
+      "secret_kind": "passphrase",
+      "passphrase": "fips-passphrase",
+      "separator": "$",
+      "kdf": "pbkdf2-sha256,i=600000",
+      "salt_hex": "202122232425262728292a2b2c2d2e2f",
+      "nonce_hex": "c0c1c2c3c4c5c6c7c8c9cacb",
+      "plaintext": "fips value",
+      "obfuscated": "$o2$pbkdf2-sha256,i=600000$ICEiIyQlJicoKSorLC0uLw==$wMHCw8TFxsfIycrL$op999Nl0aSxehaX3hLosPavrlGsZ+FwGK3Q=",
+      "decrypt_only": false
+    },
+    {
+      "name": "o2 hkdf-sha256 raw key",
+      "version": "o2",
+      "secret_kind": "key",
+      "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "separator": "$",
+      "kdf": "hkdf-sha256",
+      "salt_hex": "303132333435363738393a3b3c3d3e3f",
+      "nonce_hex": "d0d1d2d3d4d5d6d7d8d9dadb",
+      "plaintext": "kms value",
+      "obfuscated": "$o2$hkdf-sha256$MDEyMzQ1Njc4OTo7PD0+Pw==$0NHS09TV1tfY2drb$Ac4zX2ud/j47WoBmjYsgE+WGnCPFo4cSfw==",
+      "decrypt_only": false
+    },
+    {
+      "name": "o2 custom separator, 32-byte salt, empty plaintext",
+      "version": "o2",
+      "secret_kind": "passphrase",
+      "passphrase": "separator-test",
+      "separator": "#",
+      "kdf": "argon2id,m=19456,t=1,p=1",
+      "salt_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "nonce_hex": "e0e1e2e3e4e5e6e7e8e9eaeb",
+      "plaintext": "",
+      "obfuscated": "#o2#argon2id,m=19456,t=1,p=1#QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=#4OHi4+Tl5ufo6err#S3+2x1sa8ya5lc8EDaFwdQ==",
+      "decrypt_only": false
+    },
+    {
+      "name": "o1 legacy, default separator, 8-byte salt",
+      "version": "o1",
+      "secret_kind": "passphrase",
+      "passphrase": "legacy-passphrase",
+      "separator": "$",
+      "plaintext": "legacy secret value",
+      "obfuscated": "$o1$QM7BwygmeJE=$2C79+MF2XygMnYVY$Qb4OSdAa/Sur43/roabSECWD4fPaMD+96E5e5O8f8p17+7M=",
+      "decrypt_only": true
+    },
+    {
+      "name": "o1 legacy, hash separator, 6-byte salt",
+      "version": "o1",
+      "secret_kind": "passphrase",
+      "passphrase": "legacy-passphrase",
+      "separator": "#",
+      "plaintext": "short salt, custom separator",
+      "obfuscated": "#o1#yKguJA5I#tkonNBI0kArMGLXz#bvO6pRNpv1CkdKieoH9HVxXSNzjCRvn/NEH+Jbk9ukCv8AIXqH/Nk2Fa6ao=",
+      "decrypt_only": true
+    }
+  ]
+}
